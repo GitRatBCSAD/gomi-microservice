@@ -42,6 +42,9 @@ async def get_job_handler(job_id: str):
     job = _jobs.get(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
+    # The server stops polling after a terminal status; free the result.
+    if job["status"] in ("done", "failed"):
+        _jobs.pop(job_id, None)
     return JSONResponse(content=job)
 
 

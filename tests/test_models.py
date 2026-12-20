@@ -123,7 +123,7 @@ def test_risk_probability_capped_at_one():
 
 
 def test_commit_sentiment_metadata_preserved():
-    """author, lines_added, lines_deleted, co_changed_files preserved in output."""
+    """lines_added, lines_deleted, co_changed_files preserved; author dropped from output."""
     valid_msg = "fix null pointer exception in auth middleware handler"
     commit = _make_commit(valid_msg)
     commit["author"] = "alice@example.com"
@@ -134,7 +134,7 @@ def test_commit_sentiment_metadata_preserved():
     engine = _engine_with_mock_pipeline()
     result = engine.compute_sentiment([commit])
     cs = result.commit_sentiments[0]
-    assert cs.author == "alice@example.com"
+    assert "author" not in cs.model_dump()
     assert cs.lines_added == 42
     assert cs.lines_deleted == 7
     assert cs.co_changed_files == 3

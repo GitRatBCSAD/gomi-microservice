@@ -47,3 +47,16 @@ def current_branch(repo_path: str) -> str:
 
 def head_sha(repo_path: str) -> str:
     return _git("-C", repo_path, "rev-parse", "HEAD")
+
+
+def checkout_as_of(repo_path: str, window_end: datetime) -> None:
+    """Checks out the branch as it was at window_end."""
+    sha = _git(
+        "-C", repo_path, "rev-list", "-1", "--first-parent",
+        f"--before={git_date(window_end)}", "HEAD",
+    )
+    if not sha:
+        raise ValueError(
+            f"This repository has no commits on or before {window_end:%Y-%m-%d}."
+        )
+    _git("-C", repo_path, "checkout", "--quiet", "--detach", sha)

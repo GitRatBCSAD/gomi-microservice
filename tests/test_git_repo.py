@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app.ml.git_extractor import get_git_stats
-from app.ml.git_repo import clone_window, head_sha
+from app.ml.git_repo import checkout_as_of, clone_window, current_branch, head_sha
 
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
@@ -63,3 +63,33 @@ def test_quiet_repository_clones_with_no_window_commits(make_repo):
     clone_window(url, dest, NOW)
     assert head_sha(dest) == shas[0]
     assert get_git_stats(dest, window_end=NOW) == {}
+
+
+def test_as_of_uses_the_past_commit_and_window(make_repo):
+    url, dest, shas = make_repo(
+        [(500, ["a.py", "b.py"]), (300, ["a.py"]), (190, ["b.py"]), (10, ["a.py", "new.py"])]
+    )
+    end = NOW - timedelta(days=180)
+    clone_window(url, dest, end)
+    assert current_branch(dest) == "main"
+    checkout_as_of(dest, end)
+    assert head_sha(dest) == shas[2]
+    assert not os.path.exists(os.path.join(dest, "new.py"))
+    assert _counts(get_git_stats(dest, window_end=end)) == {"a.py": 1, "b.py": 1}
+
+
+def test_as_of_with_an_empty_past_window_uses_the_last_older_commit(make_repo):
+    url, dest, shas = make_repo([(500, ["a.py"]), (10, ["a.py"])])
+    end = NOW - timedelta(days=180)
+    clone_window(url, dest, end)
+    checkout_as_of(dest, end)
+    assert head_sha(dest) == shas[0]
+    assert get_git_stats(dest, window_end=end) == {}
+
+
+def test_as_of_before_the_first_commit_is_a_clear_error(make_repo):
+    url, dest, _ = make_repo([(10, ["a.py"])])
+    end = NOW - timedelta(days=180)
+    clone_window(url, dest, end)
+    with pytest.raises(ValueError, match="no commits on or before 2026-06-04"):
+        checkout_as_of(dest, end)

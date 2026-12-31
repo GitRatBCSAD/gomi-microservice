@@ -5,13 +5,13 @@ import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, time as datetime_time, timezone
 import numpy as np
 from joblib import Parallel, delayed
 
 from ..schemas.analyze import FileRiskResult, SHAPBreakdown, CommitSentiment
 from ..ml.git_extractor import get_git_stats
-from ..ml.git_repo import clone_window, current_branch, head_sha
+from ..ml.git_repo import checkout_as_of, clone_window, current_branch, head_sha
 from ..ml.lizard_scanner import get_source_files, compute_complexity
 from ..ml.helpers import (
     percentile_rank_presorted, sort_for_percentile, strip_prefix, is_low_info,
@@ -36,6 +36,7 @@ class AnalysisResult:
     threshold: float
     head_sha: str
     default_branch: str
+    window_end: datetime
 
 
 class AnalyzerService:
@@ -45,8 +46,12 @@ class AnalyzerService:
         branch: str | None = None,
         access_token: str | None = None,
         on_progress: Callable[[str, float, str | None], None] | None = None,
+        as_of: date | None = None,
     ) -> AnalysisResult:
         window_end = datetime.now(timezone.utc).replace(microsecond=0)
+        if as_of:
+            end_of_day = datetime.combine(as_of, datetime_time(23, 59, 59), timezone.utc)
+            window_end = min(end_of_day, window_end)
 
         def emit(step: str, progress: float, current_file: str | None = None) -> None:
             if on_progress:
@@ -69,6 +74,8 @@ class AnalyzerService:
             try:
                 clone_window(clone_url, temp_dir, window_end, branch)
                 default_branch = current_branch(temp_dir)
+                if as_of:
+                    checkout_as_of(temp_dir, window_end)
             except subprocess.CalledProcessError as e:
                 stderr = e.stderr.replace(access_token, "***") if access_token else e.stderr
                 raise ValueError(f"Git Clone Failed: {stderr}")
@@ -334,4 +341,5 @@ class AnalyzerService:
                 threshold=ml_engine.threshold,
                 head_sha=commit_sha,
                 default_branch=default_branch,
+                window_end=window_end,
             )

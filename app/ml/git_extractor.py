@@ -1,7 +1,9 @@
 import math
 import subprocess
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from .constants import DEFAULT_WINDOW_DAYS, SECONDS_PER_DAY
+from .git_repo import git_date
 
 
 def _commit_entropy(churns: list[int]) -> float:
@@ -14,7 +16,11 @@ def _commit_entropy(churns: list[int]) -> float:
     return max(0.0, ent / math.log2(len(churns)))
 
 
-def get_git_stats(repo_path: str, window_days: int = DEFAULT_WINDOW_DAYS) -> dict[str, Any]:
+def get_git_stats(
+    repo_path: str,
+    window_days: int = DEFAULT_WINDOW_DAYS,
+    window_end: datetime | None = None,
+) -> dict[str, Any]:
     """
     Runs git log over the window and returns filepath -> {nf, commits}.
     Each commit entry carries per-commit Kamei metrics (ent, ndev, age_days),
@@ -22,12 +28,15 @@ def get_git_stats(repo_path: str, window_days: int = DEFAULT_WINDOW_DAYS) -> dic
     No message dedup: training never dedups either.
     """
 
+    window_end = window_end or datetime.now(timezone.utc)
+
     cmd = [
         "git",
         "-C",
         repo_path,
         "log",
-        f"--since={window_days} days ago",
+        f"--since={git_date(window_end - timedelta(days=window_days))}",
+        f"--until={git_date(window_end)}",
         "--format=%x1eCOMMIT\t%H\t%ae\t%at\t%s",
         "--numstat",
         "--no-renames",

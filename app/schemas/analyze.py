@@ -1,3 +1,5 @@
+from datetime import date
+
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
@@ -8,6 +10,7 @@ class AnalyzeRepoRequest(BaseModel):
     repo_url: str
     access_token: str | None = None
     branch: str | None = None
+    as_of: date | None = None
 
 
 # Response schemas — alias_generator outputs camelCase keys in JSON
@@ -66,5 +69,7 @@ class AnalyzeRepoResponse(BaseModel):
     repo_url: str
     head_sha: str
     default_branch: str
+    window_end: int
+    model_version: str
     threshold: float
     file_results: list[FileRiskResult]

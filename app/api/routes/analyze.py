@@ -62,12 +62,15 @@ async def _run_analysis(job_id: str, request: AnalyzeRepoRequest) -> None:
                 branch=request.branch,
                 access_token=request.access_token,
                 on_progress=on_progress,
+                as_of=request.as_of,
             )
         )
         response = AnalyzeRepoResponse(
             repo_url=request.repo_url,
             head_sha=result.head_sha,
             default_branch=result.default_branch,
+            window_end=int(result.window_end.timestamp()),
+            model_version=result.model_version,
             threshold=result.threshold,
             file_results=result.file_results,
         )

@@ -70,6 +70,7 @@ async def _run_analysis(job_id: str, request: AnalyzeRepoRequest) -> None:
             head_sha=result.head_sha,
             default_branch=result.default_branch,
             window_end=int(result.window_end.timestamp()),
+            model_version=result.model_version,
             threshold=result.threshold,
             file_results=result.file_results,
         )

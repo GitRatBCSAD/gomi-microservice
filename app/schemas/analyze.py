@@ -70,5 +70,6 @@ class AnalyzeRepoResponse(BaseModel):
     head_sha: str
     default_branch: str
     window_end: int
+    model_version: str
     threshold: float
     file_results: list[FileRiskResult]

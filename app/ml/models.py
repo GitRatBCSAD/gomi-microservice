@@ -1,5 +1,6 @@
 import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 import numpy as np
 import joblib
@@ -35,6 +36,7 @@ class MLEngine:
     threshold: float
     min_commits: int
     features: list[str]
+    model_version: str
 
     def __init__(self):
         self.sentiment_pipeline = None
@@ -44,6 +46,7 @@ class MLEngine:
         self.threshold = DEFAULT_RISK_THRESHOLD
         self.min_commits = LOW_CONFIDENCE_COMMIT_THRESHOLD
         self.features = list(RISK_FEATURES)
+        self.model_version = ""
 
     def load_models(
         self, hf_sentiment_repo: str, hf_risk_repo: str, hf_token: str | None = None
@@ -86,6 +89,14 @@ class MLEngine:
         )
         threshold_path = hf_hub_download(
             repo_id=hf_risk_repo, filename="risk_threshold.json", token=hf_token
+        )
+
+        # Cached files live in snapshots/<revision>/, which names the exact version in use.
+        sentiment_config_path = hf_hub_download(
+            repo_id=hf_sentiment_repo, filename="config.json", token=hf_token
+        )
+        self.model_version = "+".join(
+            Path(p).parent.name[:12] for p in (risk_model_path, sentiment_config_path)
         )
 
         # Load the downloaded sklearn objects

@@ -37,6 +37,7 @@ class AnalysisResult:
     head_sha: str
     default_branch: str
     window_end: datetime
+    model_version: str
 
 
 class AnalyzerService:
@@ -342,4 +343,5 @@ class AnalyzerService:
                 head_sha=commit_sha,
                 default_branch=default_branch,
                 window_end=window_end,
+                model_version=ml_engine.model_version,
             )

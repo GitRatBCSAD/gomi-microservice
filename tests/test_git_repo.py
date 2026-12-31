@@ -1,0 +1,65 @@
+"""Tests for app/ml/git_repo.py against real temporary repositories."""
+import os
+import subprocess
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app.ml.git_extractor import get_git_stats
+from app.ml.git_repo import clone_window, head_sha
+
+NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
+
+
+def _run(repo, *args, when=None):
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull}
+    if when:
+        env |= {"GIT_AUTHOR_DATE": when.isoformat(), "GIT_COMMITTER_DATE": when.isoformat()}
+    return subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        check=True, capture_output=True, text=True, env=env,
+    ).stdout.strip()
+
+
+@pytest.fixture
+def make_repo(tmp_path):
+    def make(commits):
+        repo = tmp_path / "origin"
+        repo.mkdir()
+        _run(repo, "init", "-q", "-b", "main")
+        shas = []
+        for days_ago, files in commits:
+            for name in files:
+                with open(repo / name, "a") as f:
+                    f.write(f"line {days_ago}\n")
+            _run(repo, "add", ".")
+            _run(repo, "commit", "-q", "-m", f"change {days_ago}", when=NOW - timedelta(days=days_ago))
+            shas.append(_run(repo, "rev-parse", "HEAD"))
+        dest = tmp_path / "clone"
+        dest.mkdir()
+        return f"file://{repo}", str(dest), shas
+
+    return make
+
+
+def _counts(stats):
+    return {path: entry["nf"] for path, entry in stats.items()}
+
+
+def test_oldest_commit_in_window_only_counts_files_it_changed(make_repo):
+    url, dest, _ = make_repo([(300, ["a.py", "b.py", "c.py"]), (100, ["a.py"]), (10, ["b.py"])])
+    clone_window(url, dest, NOW)
+    assert _counts(get_git_stats(dest, window_end=NOW)) == {"a.py": 1, "b.py": 1}
+
+
+def test_first_commit_of_a_young_repository_still_counts(make_repo):
+    url, dest, _ = make_repo([(50, ["a.py", "b.py"]), (10, ["a.py"])])
+    clone_window(url, dest, NOW)
+    assert _counts(get_git_stats(dest, window_end=NOW)) == {"a.py": 2, "b.py": 1}
+
+
+def test_quiet_repository_clones_with_no_window_commits(make_repo):
+    url, dest, shas = make_repo([(400, ["a.py"])])
+    clone_window(url, dest, NOW)
+    assert head_sha(dest) == shas[0]
+    assert get_git_stats(dest, window_end=NOW) == {}

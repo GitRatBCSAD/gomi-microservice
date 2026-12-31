@@ -1,23 +1,24 @@
 import math
-import shutil
 import tempfile
 import subprocess
 import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import numpy as np
 from joblib import Parallel, delayed
 
 from ..schemas.analyze import FileRiskResult, SHAPBreakdown, CommitSentiment
 from ..ml.git_extractor import get_git_stats
+from ..ml.git_repo import clone_window, current_branch, head_sha
 from ..ml.lizard_scanner import get_source_files, compute_complexity
 from ..ml.helpers import (
     percentile_rank_presorted, sort_for_percentile, strip_prefix, is_low_info,
 )
 from ..ml.models import MLEngine
 from ..ml.constants import (
-    BERT_BATCH_SIZE, MAX_COMMITS_PER_FILE, DEFAULT_WINDOW_DAYS,
+    BERT_BATCH_SIZE, MAX_COMMITS_PER_FILE,
 )
 
 import logging
@@ -45,6 +46,8 @@ class AnalyzerService:
         access_token: str | None = None,
         on_progress: Callable[[str, float, str | None], None] | None = None,
     ) -> AnalysisResult:
+        window_end = datetime.now(timezone.utc).replace(microsecond=0)
+
         def emit(step: str, progress: float, current_file: str | None = None) -> None:
             if on_progress:
                 on_progress(step, progress, current_file)
@@ -61,60 +64,20 @@ class AnalyzerService:
             safe_url = repo_url.split("@")[-1] if "@" in repo_url else repo_url
             _timing_log.info(f"[timing] === analyzing: {safe_url} ===")
 
+            emit("cloning", 0.05)
+            t0 = time.perf_counter()
             try:
-                emit("cloning", 0.05)
-                logger.info(f"Cloning repository into {temp_dir}...")
-                clone_cmd = [
-                    "git",
-                    "clone",
-                    f"--shallow-since={DEFAULT_WINDOW_DAYS} days ago",
-                    "--single-branch",
-                ]
-                if branch:
-                    clone_cmd.extend(["--branch", branch])
-                clone_cmd.extend([clone_url, temp_dir])
-
-                t0 = time.perf_counter()
-                try:
-                    subprocess.run(clone_cmd, check=True, capture_output=True)
-                except subprocess.CalledProcessError as e:
-                    stderr = e.stderr.decode()
-                    if "shallow info" in stderr:
-                        # git bug: --shallow-since fails on some repos; retry full clone
-                        logger.warning("Shallow clone failed (shallow info bug), retrying full clone...")
-                        for entry in os.scandir(temp_dir):
-                            if entry.is_dir(follow_symlinks=False):
-                                shutil.rmtree(entry.path)
-                            else:
-                                os.remove(entry.path)
-                        fallback_cmd = ["git", "clone", "--single-branch"]
-                        if branch:
-                            fallback_cmd.extend(["--branch", branch])
-                        fallback_cmd.extend([clone_url, temp_dir])
-                        subprocess.run(fallback_cmd, check=True, capture_output=True)
-                    else:
-                        raise ValueError(f"Git Clone Failed: {stderr}")
-                _timing_log.info(f"[timing] clone: {time.perf_counter() - t0:.2f}s")
+                clone_window(clone_url, temp_dir, window_end, branch)
+                default_branch = current_branch(temp_dir)
             except subprocess.CalledProcessError as e:
-                raise ValueError(f"Git Clone Failed: {e.stderr.decode()}")
-
-            head_sha = subprocess.run(
-                ["git", "-C", temp_dir, "rev-parse", "HEAD"],
-                check=True,
-                capture_output=True,
-                text=True,
-            ).stdout.strip()
-
-            default_branch = subprocess.run(
-                ["git", "-C", temp_dir, "rev-parse", "--abbrev-ref", "HEAD"],
-                check=True,
-                capture_output=True,
-                text=True,
-            ).stdout.strip()
+                stderr = e.stderr.replace(access_token, "***") if access_token else e.stderr
+                raise ValueError(f"Git Clone Failed: {stderr}")
+            commit_sha = head_sha(temp_dir)
+            _timing_log.info(f"[timing] clone: {time.perf_counter() - t0:.2f}s")
 
             emit("extracting_git", 0.15)
             t0 = time.perf_counter()
-            git_stats = get_git_stats(temp_dir)
+            git_stats = get_git_stats(temp_dir, window_end=window_end)
             _timing_log.info(f"[timing] git log extraction: {time.perf_counter() - t0:.2f}s")
 
             # Commit-level populations (unique commits in the window) for percentiles.
@@ -369,6 +332,6 @@ class AnalyzerService:
             return AnalysisResult(
                 file_results=results,
                 threshold=ml_engine.threshold,
-                head_sha=head_sha,
+                head_sha=commit_sha,
                 default_branch=default_branch,
             )

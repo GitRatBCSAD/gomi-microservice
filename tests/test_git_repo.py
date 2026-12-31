@@ -58,6 +58,27 @@ def test_first_commit_of_a_young_repository_still_counts(make_repo):
     assert _counts(get_git_stats(dest, window_end=NOW)) == {"a.py": 2, "b.py": 1}
 
 
+def test_recent_work_merged_into_an_old_branch_is_kept(make_repo, tmp_path):
+    url, dest, _ = make_repo([(400, ["a.py", "b.py"]), (300, ["a.py"])])
+    origin = tmp_path / "origin"
+    _run(origin, "checkout", "-q", "-b", "feature")
+    for days_ago in (100, 50):
+        (origin / "b.py").write_text(f"line {days_ago}\n")
+        _run(origin, "commit", "-qam", "work", when=NOW - timedelta(days=days_ago))
+    _run(origin, "checkout", "-q", "main")
+    _run(origin, "merge", "-q", "--no-ff", "-m", "merge", "feature", when=NOW - timedelta(days=20))
+    clone_window(url, dest, NOW)
+    assert _counts(get_git_stats(dest, window_end=NOW)) == {"b.py": 2}
+
+
+def test_as_of_a_quiet_period_before_recent_work(make_repo):
+    url, dest, shas = make_repo([(900, ["a.py"]), (800, ["a.py"]), (10, ["a.py"])])
+    window_end = NOW - timedelta(days=300)
+    clone_window(url, dest, window_end)
+    checkout_as_of(dest, window_end)
+    assert head_sha(dest) == shas[1]
+
+
 def test_quiet_repository_clones_with_no_window_commits(make_repo):
     url, dest, shas = make_repo([(400, ["a.py"])])
     clone_window(url, dest, NOW)
